@@ -340,6 +340,20 @@ h6=$("$BIN" --dry-run -n 6 "$WORK/media/clip.mp4" 2>/dev/null | grep -c '6 frame
 [ "$h6" -eq 1 ]
 check $? "--dry-run reports the requested frame count"
 
+note "job pool"
+# The default is now one job per core rather than a fixed 4, so the pool has to
+# behave identically however wide it is: same frames, same order, same bytes.
+# Byte equality also guards the reap-then-renumber step, where a dropped or
+# misordered frame would otherwise pass unnoticed.
+for j in 1 3 16; do
+    "$BIN" -q -n 9 -j $j -o "$WORK/out_j$j" "$WORK/media/clip.mp4" 2>/dev/null
+done
+assert_png "$WORK/out_j1/videos/clip.png" 800 "-j 1 runs the pool serially"
+variants=$(md5sum "$WORK/out_j1/videos/clip.png" "$WORK/out_j3/videos/clip.png" \
+           "$WORK/out_j16/videos/clip.png" 2>/dev/null | awk '{print $1}' | sort -u | wc -l)
+[ "$variants" -eq 1 ]
+check $? "sheets are byte-identical at -j 1, 3 and 16 ($variants distinct)"
+
 note "layout controls"
 # Widths are read from whichever sheet the run produced, since narrow layouts
 # legitimately paginate and drop the unsuffixed name.

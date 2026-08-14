@@ -3,12 +3,30 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 
 #include "frame23a/arg_parser.h"
 #include "frame23a/sheet.h"
 
 #define DEFAULT_WIDTH 1600
-#define DEFAULT_JOBS 4
+
+/*
+ * Frame extraction is CPU-bound decoding, so the useful default is however many
+ * cores are going. Capped because each ffmpeg holds a decoder's worth of memory
+ * -- a couple of hundred MB at 1080p and more at 4K -- and a 32-core machine
+ * running 32 of them would spend more on RAM than it saves in time. -j goes
+ * higher for anyone who has it to spare.
+ */
+#define DEFAULT_JOBS_CAP 8
+
+static int default_jobs(void) {
+    long cores = sysconf(_SC_NPROCESSORS_ONLN);
+
+    if (cores < 1) return 4; /* unknowable: the old fixed default */
+    if (cores > DEFAULT_JOBS_CAP) return DEFAULT_JOBS_CAP;
+
+    return (int)cores;
+}
 
 enum {
     OPT_PER_PAGE = 1000,
@@ -69,7 +87,8 @@ void print_usage(const char *prog) {
         "      --no-timestamps Omit the bottom-right timestamp overlay\n"
         "      --no-names      Omit the filename printed under each image\n"
         "      --font PATH     TrueType font (default: auto-discovered)\n"
-        "  -j, --jobs N        Parallel frame extractions (default: %d)\n"
+        "  -j, --jobs N        Parallel frame extractions (default: one per core,\n"
+        "                      here %d)\n"
         "\n"
         "Animated sheets (video only; image sheets stay PNG):\n"
         "      --gif           Write video sheets as looping GIFs, each tile a\n"
@@ -95,7 +114,7 @@ void print_usage(const char *prog) {
         "  -q, --quiet         Errors only\n"
         "  -h, --help          This message\n"
         "  -V, --version       Version\n",
-        prog, prog, prog, DEFAULT_WIDTH, SHEET_JPEG_QUALITY, DEFAULT_JOBS, SHEET_GIF_FRAMES,
+        prog, prog, prog, DEFAULT_WIDTH, SHEET_JPEG_QUALITY, default_jobs(), SHEET_GIF_FRAMES,
         SHEET_GIF_MAX_FRAMES, SHEET_GIF_FPS);
 }
 
@@ -183,7 +202,7 @@ cli_args_t parse_args(int argc, char *argv[]) {
     cli_args_t args = {0};
     args.cmd = CMD_SHEET;
     args.width = DEFAULT_WIDTH;
-    args.jobs = DEFAULT_JOBS;
+    args.jobs = default_jobs();
 
     /* Pointing at a folder means every picture under it, not just the ones
      * that happen to sit at the top level. --flat opts out. */

@@ -177,11 +177,30 @@ Sampling the opening seconds of a video tells you nothing about it, so frames
 are spread across the whole runtime: a 2% head and tail trim skips black
 leader and credits, the remainder is divided into equal slices, and the
 *midpoint* of each slice is sampled. ffmpeg's `thumbnail` filter then picks the
-most representative frame within a short window around each point, which
-avoids landing on fades and blank frames.
+most representative of the 12 frames that follow each point, which avoids
+landing on fades and blank frames.
 
 Frame count defaults to the video's length (4 for a few seconds, 48 for over
 an hour) and is overridden with `-n`.
+
+### Speed
+
+Building a video sheet is dominated by decoding, and the number that matters is
+`-n`: each frame on the sheet costs one seek plus a short decode, and they are
+run `-j` at a time. Measured on a 10-minute 1080p h264 file, each tile is about
+0.25 CPU-seconds, so a 27-frame sheet is roughly 7 CPU-seconds — divided by
+however many cores are working on it.
+
+The frame-picking window is most of that cost, since every candidate frame is a
+full-size decode and a histogram. It used to weigh 30 frames per tile, which was
+four times the cost of simply taking the frame and is why sheets felt slow; 12
+keeps the fade-avoidance for half the work.
+
+If a sheet is still slower than you want: lower `-n`, or raise `-j` past the
+default of one job per core (capped at 8, since each ffmpeg holds a decoder's
+worth of memory — a couple of hundred MB at 1080p, more at 4K). Sheet width,
+`--format` and `--quality` are all noise by comparison; encoding the finished
+sheet is a rounding error next to decoding the video.
 
 ### Animated sheets
 
@@ -241,7 +260,7 @@ producing a neat grid of unrecognisable thumbnails.
 | `--no-timestamps` | off | Omit the bottom-right timestamp overlay |
 | `--no-names` | off | Omit the filename printed under each image |
 | `--font PATH` | auto | TrueType font override |
-| `-j, --jobs N` | 4 | Parallel frame extractions |
+| `-j, --jobs N` | one per core, max 8 | Parallel frame extractions |
 | `--flat` | off | Only the named folder, no subfolders |
 | `-R, --recursive` | on | Descend into subfolders (now the default) |
 | `--dry-run` | off | Report what would be written |
