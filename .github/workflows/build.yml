@@ -49,8 +49,15 @@ jobs:
     runs-on: ubuntu-latest
     container: archlinux:latest
     steps:
-      # Installed before checkout so the action has git available.
+      # Installed before checkout so the action has git available and clones
+      # rather than falling back to a REST API download.
+      #
+      # working-directory overrides the job default: frame23a/ does not exist
+      # until checkout has run, and the runner chdirs before every run step, so
+      # inheriting the default fails this step with exit 127 before pacman is
+      # ever reached.
       - name: Install dependencies
+        working-directory: /
         run: |
           pacman -Syu --noconfirm --needed \
             base-devel git gcc make ffmpeg ttf-dejavu
