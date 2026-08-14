@@ -43,20 +43,106 @@ static void sample_aspect(const sheet_ctx_t *ctx, const pathlist_t *images, int 
     *ah = 1000;
 }
 
+/*
+ * Names are what makes a sheet actionable — a picture you cannot put a filename
+ * to still has to be hunted for — but drawtext clips at the tile edge, so an
+ * over-long one is shortened here. The middle goes and both ends stay: the stem
+ * says what the shot is, the tail carries the counter that tells it apart from
+ * its neighbours.
+ */
+static char *fit_caption(const char *name, int tile_w) {
+    size_t len = strlen(name);
+    int max = layout_caption_chars(tile_w);
+
+    if (len <= (size_t)max) return fs_strdup(name);
+
+    size_t keep = (size_t)max - 3;
+    size_t head = (keep + 1) / 2;
+    size_t tail = keep - head;
+
+    /* Cutting mid-sequence would leave invalid UTF-8 for drawtext to render as
+     * a replacement box, so both cuts back up to a character boundary. */
+    while (head > 0 && ((unsigned char)name[head] & 0xC0) == 0x80) head--;
+    while (tail > 0 && ((unsigned char)name[len - tail] & 0xC0) == 0x80) tail--;
+
+    strbuf_t sb;
+    strbuf_init(&sb);
+    strbuf_append(&sb, name, head);
+    strbuf_puts(&sb, "...");
+    strbuf_append(&sb, name + len - tail, tail);
+
+    return sb.data ? sb.data : fs_strdup("");
+}
+
+/* Writes the caption text for the next tile and returns the drawtext clause to
+ * render it, or NULL when the tile carries no name. */
+static char *caption_filter(const sheet_ctx_t *ctx, const char *src, const grid_t *g) {
+    if (g->caption_h <= 0) return NULL;
+
+    char *base = fs_basename_dup(src);
+    char *text = fit_caption(base ? base : src, g->tile_w);
+    free(base);
+    if (!text) return NULL;
+
+    /* Via a textfile for the same reason the header uses one: a filename may
+     * contain ':', '\'', '\\' or '%', all of which inline text= would eat. */
+    char *textpath = fs_path_join(ctx->tmpdir, "caption.txt");
+    int written = textpath && fs_write_file(textpath, text, strlen(text));
+    free(text);
+
+    if (!written) {
+        free(textpath);
+        return NULL;
+    }
+
+    char *esc_font = sheet_filter_escape(ctx->tools->font);
+    char *esc_text = sheet_filter_escape(textpath);
+
+    strbuf_t sb;
+    strbuf_init(&sb);
+    strbuf_printf(&sb,
+                  ",drawtext=fontfile=%s:textfile=%s:expansion=none"
+                  ":x=(w-tw)/2:y=%d+((%d-th)/2):fontsize=%d:fontcolor=" SHEET_FG,
+                  esc_font, esc_text, g->tile_h - g->caption_h, g->caption_h,
+                  layout_caption_font(g->tile_w));
+
+    free(esc_font);
+    free(esc_text);
+    free(textpath);
+    return sb.data;
+}
+
 static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
                        const char *out_png) {
+    int img_h = g->tile_h - g->caption_h;
+
     /*
      * format=rgb24 is load-bearing, not cosmetic. Images with alpha yield rgba
      * tiles while the rest yield rgb24, and a pixel-format change part-way
      * through the sequence makes ffmpeg reinitialise the filtergraph, which
      * flushes the tile filter early and silently truncates the sheet to
      * however many tiles preceded the change.
+     *
+     * The picture is fitted to img_h and the tile then padded out to full
+     * height, so the caption band sits on the sheet background rather than
+     * inside the picture's own frame.
      */
-    char filter[512];
-    snprintf(filter, sizeof(filter),
-             "scale=%d:%d:force_original_aspect_ratio=decrease,"
-             "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=" SHEET_TILE_BG ",format=rgb24",
-             g->tile_w, g->tile_h, g->tile_w, g->tile_h);
+    strbuf_t filter;
+    strbuf_init(&filter);
+    strbuf_printf(&filter,
+                  "scale=%d:%d:force_original_aspect_ratio=decrease,"
+                  "pad=%d:%d:(ow-iw)/2:(oh-ih)/2:color=" SHEET_TILE_BG,
+                  g->tile_w, img_h, g->tile_w, img_h);
+
+    if (g->caption_h > 0) {
+        strbuf_printf(&filter, ",pad=%d:%d:0:0:color=" SHEET_BG, g->tile_w, g->tile_h);
+    }
+
+    strbuf_puts(&filter, ",format=rgb24");
+
+    char *caption = caption_filter(ctx, src, g);
+    if (caption) strbuf_puts(&filter, caption);
+    free(caption);
 
     argv_t a;
     argv_reset(&a);
@@ -68,7 +154,7 @@ static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
     argv_add(&a, "-i");
     argv_add(&a, src);
     argv_add(&a, "-vf");
-    argv_add(&a, filter);
+    argv_add(&a, filter.data);
     argv_add(&a, "-frames:v");
     argv_add(&a, "1");
     argv_add(&a, "-y");
@@ -83,6 +169,7 @@ static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
     proc_result_t res;
     int ok = proc_run_argv(&a, PROC_CAPTURE_ERR, &res);
     proc_result_free(&res);
+    strbuf_free(&filter);
 
     if (ok && fs_file_size(out_png) <= 0) ok = 0;
     return ok;
@@ -205,6 +292,10 @@ int sheet_image_build(const sheet_ctx_t *ctx, const image_group_t *group, const 
     grid_t probe_grid = layout_grid(group->images.count, aw, ah, ctx->width, min_tile,
                                     ctx->columns);
 
+    /* Before per_page: captions make every tile taller, so a page that ignored
+     * them would overrun the height the pagination is there to respect. */
+    if (!ctx->no_names) layout_add_caption(&probe_grid);
+
     header_t est = layout_header(3, probe_grid.grid_w);
     int per_page = ctx->per_page > 0 ? ctx->per_page : layout_per_page(&probe_grid, est.height);
     if (per_page < 1) per_page = 1;
@@ -214,6 +305,8 @@ int sheet_image_build(const sheet_ctx_t *ctx, const image_group_t *group, const 
     /* Columns are fixed from a full page so every page of a set lines up. */
     int shape_for = pages > 1 ? per_page : group->images.count;
     grid_t g = layout_grid(shape_for, aw, ah, ctx->width, min_tile, ctx->columns);
+
+    if (!ctx->no_names) layout_add_caption(&g);
 
     if (ctx->dry_run) {
         for (int p = 0; p < pages; p++) {

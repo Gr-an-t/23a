@@ -13,6 +13,7 @@ typedef struct {
     int rows;
     int tile_w;
     int tile_h;
+    int caption_h; /* part of tile_h reserved below the picture; 0 = none */
     int padding;
     int margin;
     int grid_w;
@@ -47,5 +48,17 @@ void layout_set_count(grid_t *g, int n);
 int layout_per_page(const grid_t *g, int header_h);
 
 int layout_timestamp_font(int tile_w);
+
+int layout_caption_font(int tile_w);
+
+/*
+ * Reserves a band under every picture for its filename. The tile grows rather
+ * than the picture shrinking into it, so captions cost sheet height and never
+ * cover the image or change how it is scaled.
+ */
+void layout_add_caption(grid_t *g);
+
+/* Characters that fit on one caption line at this tile width, for eliding. */
+int layout_caption_chars(int tile_w);
 
 #endif
