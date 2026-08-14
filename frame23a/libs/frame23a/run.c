@@ -140,6 +140,8 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
         .gif = args->gif,
         .gif_frames = args->gif_frames,
         .gif_fps = args->gif_fps,
+        .format = args->format,
+        .quality = args->quality,
         .dry_run = args->dry_run,
         .verbose = args->verbose,
         .quiet = args->quiet,
@@ -208,7 +210,7 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
 
                 char name[512];
                 snprintf(name, sizeof(name), "%s.%s", stem ? stem : "sheet",
-                         ctx.gif ? "gif" : "png");
+                         ctx.gif ? "gif" : sheet_ext(&ctx));
                 char *out_path = stem ? fs_path_join(video_dir, name) : NULL;
                 free(stem);
 

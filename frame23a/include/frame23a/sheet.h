@@ -16,6 +16,20 @@
 #define SHEET_GIF_FPS 10
 #define SHEET_GIF_MAX_FRAMES 60
 
+/*
+ * JPG and JPEG are one encoder and differ only in the extension written, which
+ * is the one the user asked for.
+ */
+typedef enum {
+    SHEET_FMT_PNG = 0,
+    SHEET_FMT_JPG,
+    SHEET_FMT_JPEG,
+} sheet_format_t;
+
+/* High enough that the header and captions stay clean; a contact sheet is read,
+ * not just looked at. */
+#define SHEET_JPEG_QUALITY 90
+
 typedef struct {
     const tools_t *tools;
     const char *tmpdir;
@@ -28,6 +42,10 @@ typedef struct {
     int no_timestamps;
     int no_names;
     int jobs;
+
+    sheet_format_t format;
+    int quality; /* 1..100 for JPEG; 0 = default */
+
 
     /* Video sheets only: tiles become short looping clips instead of stills. */
     int gif;
@@ -45,6 +63,9 @@ typedef struct {
  * passed as their own argv element need no escaping.
  */
 char *sheet_filter_escape(const char *s);
+
+/* Extension for the sheets this run writes, without the dot. */
+const char *sheet_ext(const sheet_ctx_t *ctx);
 
 int sheet_run_ffmpeg(const sheet_ctx_t *ctx, argv_t *a, const char *what);
 
