@@ -111,6 +111,7 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
         .min_tile = args->min_tile,
         .per_page = args->per_page,
         .no_timestamps = args->no_timestamps,
+        .no_names = args->no_names,
         .jobs = args->jobs,
         .gif = args->gif,
         .gif_frames = args->gif_frames,

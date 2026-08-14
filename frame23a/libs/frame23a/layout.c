@@ -114,3 +114,31 @@ int layout_per_page(const grid_t *g, int header_h) {
 int layout_timestamp_font(int tile_w) {
     return clamp_int(tile_w / 20, 11, 26);
 }
+
+int layout_caption_font(int tile_w) {
+    return clamp_int(tile_w / 22, 10, 22);
+}
+
+void layout_add_caption(grid_t *g) {
+    int font = layout_caption_font(g->tile_w);
+
+    /* Glyph boxes run taller than the point size, and a little air above and
+     * below keeps the name from touching either the picture or the next row. */
+    int band = (int)(font * 1.3 + 0.5) + font;
+    band -= band % 2;
+
+    g->caption_h = band;
+    g->tile_h += band;
+    g->grid_h = span(g->rows, g->tile_h, g->padding, g->margin);
+}
+
+int layout_caption_chars(int tile_w) {
+    int font = layout_caption_font(tile_w);
+
+    /* A sans glyph averages about half its point size in advance width. Erring
+     * narrow only costs an ellipsis; erring wide clips at the tile edge. */
+    int usable = tile_w - font;
+    int chars = (usable * 2) / font;
+
+    return chars < 8 ? 8 : chars;
+}

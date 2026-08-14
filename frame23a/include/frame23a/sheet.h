@@ -26,6 +26,7 @@ typedef struct {
     int min_tile;
     int per_page;
     int no_timestamps;
+    int no_names;
     int jobs;
 
     /* Video sheets only: tiles become short looping clips instead of stills. */

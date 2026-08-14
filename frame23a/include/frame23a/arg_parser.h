@@ -33,6 +33,7 @@ typedef struct {
 
     int recursive;
     int no_timestamps;
+    int no_names;
     int in_place;
     int dry_run;
     int verbose;

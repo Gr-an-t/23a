@@ -147,6 +147,63 @@ pages=$(find "$WORK/out_page/images" -name 'photos_*.png' 2>/dev/null | wc -l)
 [ "$pages" -eq 3 ]
 check $? "14 photos at 5/page produce 3 sheets (got $pages)"
 
+note "filenames are printed under each image"
+# The caption band is extra tile height, so a captioned sheet is taller than the
+# same sheet without captions -- and the picture is the same size in both.
+h_named=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 \
+          "$WORK/out_img/images/photos.png")
+"$BIN" -q --no-names -o "$WORK/out_noname" "$WORK/photos" 2>/dev/null
+h_plain=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 \
+          "$WORK/out_noname/images/photos.png")
+[ -n "$h_named" ] && [ -n "$h_plain" ] && [ "$h_named" -gt "$h_plain" ]
+check $? "captions add height rather than covering the picture ($h_named > $h_plain)"
+
+# Pure black tiles on a dark background: any bright pixel in the grid area is
+# caption text, so peak luma below the header separates drawn from not drawn.
+mkdir -p "$WORK/blackimg"
+for i in $(seq 1 6); do
+    ffmpeg -hide_banner -v error -f lavfi -i color=c=black:s=800x600 \
+        -frames:v 1 -y "$WORK/blackimg/shot_$(printf '%02d' "$i").jpg"
+done
+
+grid_ymax() {
+    ffprobe -v error -f lavfi -i "movie=$1,crop=iw:ih/3:0:ih*2/3,signalstats" \
+        -show_entries frame_tags=lavfi.signalstats.YMAX -of csv=p=0 2>/dev/null | head -1
+}
+
+"$BIN" -q -o "$WORK/out_cap" "$WORK/blackimg" 2>/dev/null
+"$BIN" -q --no-names -o "$WORK/out_cap_off" "$WORK/blackimg" 2>/dev/null
+
+ymax_on=$(grid_ymax "$WORK/out_cap/images/blackimg.png")
+ymax_off=$(grid_ymax "$WORK/out_cap_off/images/blackimg.png")
+
+[ "${ymax_on:-0}" -gt 150 ]
+check $? "text is drawn in the caption band (YMAX=${ymax_on:-none}, want >150)"
+
+[ "${ymax_off:-255}" -lt 60 ]
+check $? "--no-names leaves no text behind (YMAX=${ymax_off:-none}, want <60)"
+
+# drawtext reads the name from a file precisely so these cannot break the
+# filtergraph; inline text= would choke on every one of them.
+mkdir -p "$WORK/capnasty"
+cp "$WORK/photos/p_01.jpg" "$WORK/capnasty/wei'rd:na%me [2].jpg"
+cp "$WORK/photos/p_02.jpg" "$WORK/capnasty/back\\slash,semi;colon.jpg"
+cp "$WORK/photos/p_03.jpg" \
+   "$WORK/capnasty/a-really-quite-extremely-long-filename-that-cannot-fit-under-one-tile-2025-08-14.jpg"
+"$BIN" -q -o "$WORK/out_capnasty" "$WORK/capnasty" 2>/dev/null
+assert_png "$WORK/out_capnasty/images/capnasty.png" 400 "hostile and over-long names caption cleanly"
+
+# Captions eat vertical room, so pagination has to count them or a page runs
+# past the height ceiling it exists to enforce.
+"$BIN" -q -m 600 -o "$WORK/out_captall" "$WORK/photos" 2>/dev/null
+tall=0
+for f in "$WORK/out_captall"/images/*.png; do
+    h=$(ffprobe -v error -select_streams v:0 -show_entries stream=height -of csv=p=0 "$f")
+    [ "${h:-0}" -le 3600 ] || tall=$((tall + 1))
+done
+[ "$tall" -eq 0 ]
+check $? "captioned pages stay within the height cap ($tall over)"
+
 note "single image file"
 "$BIN" -q -o "$WORK/out_solo" "$WORK/photos/p_01.jpg" 2>/dev/null
 assert_png "$WORK/out_solo/images/p_01.png" 200 "solo image sheet rendered"

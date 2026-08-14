@@ -107,6 +107,26 @@ counted and named in a warning, and the sheet header records how many were
 shown versus unreadable, so a sheet never silently claims pictures it does not
 contain.
 
+### Filenames
+
+Every picture on an image sheet is captioned with its filename, so a shot you
+spot on the sheet can actually be found on disk. The caption sits in a band
+below the picture rather than on top of it — the tile grows to make room, so the
+photo is never covered and never scaled down to fit its own label.
+
+Names too long for the tile lose their middle: `a-really-quite-extrem…-2025-08-14.jpg`.
+Both ends survive, since the stem says what the shot is and the tail usually
+carries the counter that tells it apart from its neighbours.
+
+`--no-names` turns captions off and the sheet reverts to bare pictures, a little
+shorter for the same grid. Video sheets are unaffected either way: every tile
+there comes from one file, which the header already names, and each tile carries
+its timestamp instead.
+
+Captions are drawn in the same font as the header, so a name written in a script
+that font has no glyphs for renders as empty boxes — pass `--font` with a font
+that covers it (Noto CJK, for instance).
+
 ### How frames are chosen
 
 Sampling the opening seconds of a video tells you nothing about it, so frames
@@ -172,6 +192,7 @@ producing a neat grid of unrecognisable thumbnails.
 | `--gif-frames N` | 10 | Frames in the loop (max 60) |
 | `--gif-fps N` | 10 | Loop sampling and playback rate |
 | `--no-timestamps` | off | Omit the bottom-right timestamp overlay |
+| `--no-names` | off | Omit the filename printed under each image |
 | `--font PATH` | auto | TrueType font override |
 | `-j, --jobs N` | 4 | Parallel frame extractions |
 | `--flat` | off | Only the named folder, no subfolders |
@@ -210,6 +231,7 @@ replaces it with an atomic rename.
 ```
 
 Generates its own fixtures with ffmpeg (no binary assets in the repo) and
-covers sheet generation, pagination, recursion, layout controls, metadata
-removal, hostile filenames, corrupt inputs and argument validation. CI runs it
-on Ubuntu and Arch, and again under AddressSanitizer and UndefinedBehaviorSanitizer.
+covers sheet generation, animated sheets, filename captions, pagination,
+recursion, layout controls, metadata removal, hostile filenames, corrupt inputs
+and argument validation. CI runs it on Ubuntu and Arch, and again under
+AddressSanitizer and UndefinedBehaviorSanitizer.

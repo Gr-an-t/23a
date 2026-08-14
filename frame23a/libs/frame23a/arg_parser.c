@@ -12,6 +12,7 @@
 enum {
     OPT_PER_PAGE = 1000,
     OPT_NO_TIMESTAMPS,
+    OPT_NO_NAMES,
     OPT_FONT,
     OPT_IN_PLACE,
     OPT_DRY_RUN,
@@ -44,6 +45,7 @@ void print_usage(const char *prog) {
         "                      instead (default: 320 video, 260 image)\n"
         "      --per-page N    Max images per sheet before paginating\n"
         "      --no-timestamps Omit the bottom-right timestamp overlay\n"
+        "      --no-names      Omit the filename printed under each image\n"
         "      --font PATH     TrueType font (default: auto-discovered)\n"
         "  -j, --jobs N        Parallel frame extractions (default: %d)\n"
         "\n"
@@ -206,6 +208,7 @@ cli_args_t parse_args(int argc, char *argv[]) {
         {"version",       no_argument,       NULL, 'V'},
         {"per-page",      required_argument, NULL, OPT_PER_PAGE},
         {"no-timestamps", no_argument,       NULL, OPT_NO_TIMESTAMPS},
+        {"no-names",      no_argument,       NULL, OPT_NO_NAMES},
         {"font",          required_argument, NULL, OPT_FONT},
         {"in-place",      no_argument,       NULL, OPT_IN_PLACE},
         {"dry-run",       no_argument,       NULL, OPT_DRY_RUN},
@@ -228,6 +231,7 @@ cli_args_t parse_args(int argc, char *argv[]) {
             case 'v': args.verbose = 1; break;
             case 'q': args.quiet = 1; break;
             case OPT_NO_TIMESTAMPS: args.no_timestamps = 1; break;
+            case OPT_NO_NAMES: args.no_names = 1; break;
             case OPT_FONT: args.font = optarg; break;
             case OPT_IN_PLACE: args.in_place = 1; break;
             case OPT_DRY_RUN: args.dry_run = 1; break;
