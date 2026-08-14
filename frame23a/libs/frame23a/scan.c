@@ -125,7 +125,30 @@ static char *dir_label(const char *dir) {
     return label;
 }
 
-static int collect_dir(worklist_t *w, const char *dir, int recursive) {
+/*
+ * Compared by resolved path, not by name: the destination reached through a
+ * symlink, a trailing slash or a different spelling is still the destination.
+ */
+static int is_excluded(const char *dir, const char *exclude) {
+    if (!exclude) return 0;
+
+    char *abs = realpath(dir, NULL);
+    int same = abs && strcmp(abs, exclude) == 0;
+    free(abs);
+
+    return same;
+}
+
+/* Output frame23a wrote itself, on any earlier run, from any starting point. */
+static int is_output_dir(const char *dir) {
+    char *marker = fs_path_join(dir, SCAN_OUTPUT_MARKER);
+    int found = marker && fs_is_file(marker);
+    free(marker);
+
+    return found;
+}
+
+static int collect_dir(worklist_t *w, const char *dir, int recursive, const char *exclude) {
     DIR *d = opendir(dir);
     if (!d) {
         fprintf(stderr, "warning: cannot open directory: %s\n", dir);
@@ -145,7 +168,9 @@ static int collect_dir(worklist_t *w, const char *dir, int recursive) {
         if (!child) continue;
 
         if (fs_is_dir(child)) {
-            if (recursive) pathlist_push(&subdirs, child);
+            if (recursive && !is_excluded(child, exclude) && !is_output_dir(child)) {
+                pathlist_push(&subdirs, child);
+            }
         } else if (fs_is_file(child)) {
             switch (scan_classify(child)) {
                 case MEDIA_VIDEO: pathlist_push(&w->videos, child); break;
@@ -172,13 +197,13 @@ static int collect_dir(worklist_t *w, const char *dir, int recursive) {
     pathlist_free(&images);
 
     pathlist_sort(&subdirs);
-    for (int i = 0; i < subdirs.count; i++) collect_dir(w, subdirs.items[i], recursive);
+    for (int i = 0; i < subdirs.count; i++) collect_dir(w, subdirs.items[i], recursive, exclude);
     pathlist_free(&subdirs);
 
     return 1;
 }
 
-static int count_media_recursive(const char *dir) {
+static int count_media_recursive(const char *dir, const char *exclude) {
     DIR *d = opendir(dir);
     if (!d) return 0;
 
@@ -192,7 +217,9 @@ static int count_media_recursive(const char *dir) {
         if (!child) continue;
 
         if (fs_is_dir(child)) {
-            n += count_media_recursive(child);
+            if (!is_excluded(child, exclude) && !is_output_dir(child)) {
+                n += count_media_recursive(child, exclude);
+            }
         } else if (fs_is_file(child) && scan_classify(child) != MEDIA_OTHER) {
             n++;
         }
@@ -204,7 +231,7 @@ static int count_media_recursive(const char *dir) {
     return n;
 }
 
-int scan_count_nested(const char *dir) {
+int scan_count_nested(const char *dir, const char *exclude) {
     DIR *d = opendir(dir);
     if (!d) return 0;
 
@@ -217,7 +244,11 @@ int scan_count_nested(const char *dir) {
         char *child = fs_path_join(dir, e->d_name);
         if (!child) continue;
 
-        if (fs_is_dir(child)) n += count_media_recursive(child);
+        /* Sheets from an earlier run are not media the user is being told they
+         * missed, so destinations are left out of the count too. */
+        if (fs_is_dir(child) && !is_excluded(child, exclude) && !is_output_dir(child)) {
+            n += count_media_recursive(child, exclude);
+        }
         free(child);
     }
 
@@ -225,8 +256,8 @@ int scan_count_nested(const char *dir) {
     return n;
 }
 
-int scan_collect(worklist_t *w, const char *path, int recursive) {
-    if (fs_is_dir(path)) return collect_dir(w, path, recursive);
+int scan_collect(worklist_t *w, const char *path, int recursive, const char *exclude) {
+    if (fs_is_dir(path)) return collect_dir(w, path, recursive, exclude);
 
     if (!fs_is_file(path)) {
         fprintf(stderr, "warning: not a file or directory: %s\n", path);
