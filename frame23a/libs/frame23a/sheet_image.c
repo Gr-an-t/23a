@@ -113,7 +113,7 @@ static char *caption_filter(const sheet_ctx_t *ctx, const char *src, const grid_
 }
 
 static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
-                       const char *out_png) {
+                       const char *out_path) {
     int img_h = g->tile_h - g->caption_h;
 
     /*
@@ -158,7 +158,7 @@ static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
     argv_add(&a, "-frames:v");
     argv_add(&a, "1");
     argv_add(&a, "-y");
-    argv_add(&a, out_png);
+    argv_add(&a, out_path);
 
     if (ctx->verbose) {
         char *line = proc_argv_display(&a);
@@ -171,7 +171,7 @@ static int render_tile(const sheet_ctx_t *ctx, const char *src, const grid_t *g,
     proc_result_free(&res);
     strbuf_free(&filter);
 
-    if (ok && fs_file_size(out_png) <= 0) ok = 0;
+    if (ok && fs_file_size(out_path) <= 0) ok = 0;
     return ok;
 }
 
@@ -188,7 +188,7 @@ static void clear_tiles(const sheet_ctx_t *ctx, int count) {
 
 static int build_page(const sheet_ctx_t *ctx, const image_group_t *group, grid_t *g,
                       int first, int count, int page, int pages, off_t total_size,
-                      const char *out_png, int *out_unreadable) {
+                      const char *out_path, int *out_unreadable) {
     int got = 0;
 
     for (int i = 0; i < count; i++) {
@@ -262,7 +262,7 @@ static int build_page(const sheet_ctx_t *ctx, const image_group_t *group, grid_t
     }
 
     ok = sheet_render_header(ctx, &tb, g->grid_w, header_png, NULL) &&
-         sheet_stack(ctx, header_png, grid_png, out_png);
+         sheet_stack(ctx, header_png, grid_png, out_path);
 
     textbuf_free(&tb);
 
@@ -313,8 +313,8 @@ int sheet_image_build(const sheet_ctx_t *ctx, const image_group_t *group, const 
             int count = group->images.count - p * per_page;
             if (count > per_page) count = per_page;
 
-            printf("would write %s/%s%s.png  (%d images, %d cols)\n", out_dir, label,
-                   pages > 1 ? "_NN" : "", count, g.cols);
+            printf("would write %s/%s%s.%s  (%d images, %d cols)\n", out_dir, label,
+                   pages > 1 ? "_NN" : "", sheet_ext(ctx), count, g.cols);
         }
         if (sheets_written) *sheets_written += pages;
         return 1;
@@ -330,27 +330,27 @@ int sheet_image_build(const sheet_ctx_t *ctx, const image_group_t *group, const 
 
         char name[512];
         if (pages > 1) {
-            snprintf(name, sizeof(name), "%s_%02d.png", label, p + 1);
+            snprintf(name, sizeof(name), "%s_%02d.%s", label, p + 1, sheet_ext(ctx));
         } else {
-            snprintf(name, sizeof(name), "%s.png", label);
+            snprintf(name, sizeof(name), "%s.%s", label, sheet_ext(ctx));
         }
 
-        char *out_png = fs_path_join(out_dir, name);
-        if (!out_png) {
+        char *out_path = fs_path_join(out_dir, name);
+        if (!out_path) {
             all_ok = 0;
             continue;
         }
 
-        if (!ctx->quiet) printf("%s\n", out_png);
+        if (!ctx->quiet) printf("%s\n", out_path);
 
-        if (build_page(ctx, group, &g, first, count, p + 1, pages, total_size, out_png,
+        if (build_page(ctx, group, &g, first, count, p + 1, pages, total_size, out_path,
                        &unreadable)) {
             if (sheets_written) (*sheets_written)++;
         } else {
             all_ok = 0;
         }
 
-        free(out_png);
+        free(out_path);
     }
 
     /*

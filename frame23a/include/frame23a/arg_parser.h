@@ -31,6 +31,9 @@ typedef struct {
     int gif_frames; /* 0 = default */
     int gif_fps;    /* 0 = default */
 
+    int format;  /* sheet_format_t; 0 = png */
+    int quality; /* --quality for jpg/jpeg; 0 = default */
+
     int recursive;
     int up; /* default output one level above the input, not inside it */
     int no_timestamps;

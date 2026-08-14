@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "frame23a/arg_parser.h"
 #include "frame23a/sheet.h"
@@ -21,7 +22,24 @@ enum {
     OPT_GIF,
     OPT_GIF_FRAMES,
     OPT_GIF_FPS,
+    OPT_FORMAT,
+    OPT_QUALITY,
 };
+
+static int parse_format(const char *val, int *out) {
+    if (strcasecmp(val, "png") == 0) {
+        *out = SHEET_FMT_PNG;
+    } else if (strcasecmp(val, "jpg") == 0) {
+        *out = SHEET_FMT_JPG;
+    } else if (strcasecmp(val, "jpeg") == 0) {
+        *out = SHEET_FMT_JPEG;
+    } else {
+        fprintf(stderr, "error: --format expects png, jpg or jpeg, got '%s'\n", val);
+        return 0;
+    }
+
+    return 1;
+}
 
 void print_usage(const char *prog) {
     fprintf(stderr,
@@ -32,7 +50,7 @@ void print_usage(const char *prog) {
         "  %s remove-metadata [options] [file|folder]...\n"
         "  %s check-deps\n"
         "\n"
-        "Generates a PNG contact sheet per video, and one paginated sheet per\n"
+        "Generates a contact sheet per video, and one paginated sheet per\n"
         "folder of images. Output is named after the source, minus its extension.\n"
         "With no path given, works on the current directory.\n"
         "\n"
@@ -44,6 +62,9 @@ void print_usage(const char *prog) {
         "  -w, --width PX      Target sheet width (default: %d)\n"
         "  -m, --min-tile PX   Never shrink a tile below this; the sheet grows\n"
         "                      instead (default: 320 video, 260 image)\n"
+        "      --format FMT    png, jpg or jpeg (default: png). A photographic\n"
+        "                      sheet is many times smaller as jpg\n"
+        "      --quality N     JPEG quality 1-100 (default: %d)\n"
         "      --per-page N    Max images per sheet before paginating\n"
         "      --no-timestamps Omit the bottom-right timestamp overlay\n"
         "      --no-names      Omit the filename printed under each image\n"
@@ -74,7 +95,7 @@ void print_usage(const char *prog) {
         "  -q, --quiet         Errors only\n"
         "  -h, --help          This message\n"
         "  -V, --version       Version\n",
-        prog, prog, prog, DEFAULT_WIDTH, DEFAULT_JOBS, SHEET_GIF_FRAMES,
+        prog, prog, prog, DEFAULT_WIDTH, SHEET_JPEG_QUALITY, DEFAULT_JOBS, SHEET_GIF_FRAMES,
         SHEET_GIF_MAX_FRAMES, SHEET_GIF_FPS);
 }
 
@@ -110,7 +131,7 @@ static int takes_value(const char *arg) {
     static const char *const with_value[] = {
         "--output", "--count", "--columns", "--width", "--min-tile",
         "--jobs", "--file", "--per-page", "--font", "--gif-frames",
-        "--gif-fps", NULL,
+        "--gif-fps", "--format", "--quality", NULL,
     };
 
     if (arg[0] != '-' || arg[1] == '\0') return 0;
@@ -219,6 +240,8 @@ cli_args_t parse_args(int argc, char *argv[]) {
         {"gif",           no_argument,       NULL, OPT_GIF},
         {"gif-frames",    required_argument, NULL, OPT_GIF_FRAMES},
         {"gif-fps",       required_argument, NULL, OPT_GIF_FPS},
+        {"format",        required_argument, NULL, OPT_FORMAT},
+        {"quality",       required_argument, NULL, OPT_QUALITY},
         {NULL, 0, NULL, 0},
     };
 
@@ -268,6 +291,16 @@ cli_args_t parse_args(int argc, char *argv[]) {
                     goto done;
                 }
                 break;
+            case OPT_FORMAT:
+                if (!parse_format(optarg, &args.format)) goto done;
+                break;
+            case OPT_QUALITY:
+                if (!parse_positive(optarg, "--quality", &args.quality)) goto done;
+                if (args.quality > 100) {
+                    fprintf(stderr, "error: --quality expects 1..100, got %d\n", args.quality);
+                    goto done;
+                }
+                break;
 
             case ':':
                 fprintf(stderr, "error: option -%c requires a value\n", optopt);
@@ -312,6 +345,19 @@ cli_args_t parse_args(int argc, char *argv[]) {
 
     if (args.gif && args.cmd != CMD_SHEET) {
         fprintf(stderr, "error: --gif only applies to sheet\n");
+        goto done;
+    }
+
+    if ((args.format != SHEET_FMT_PNG || args.quality) && args.cmd != CMD_SHEET) {
+        fprintf(stderr, "error: --format and --quality only apply to sheet\n");
+        goto done;
+    }
+
+    /* PNG is lossless, so there is no quality to set. Silently accepting the
+     * number would leave someone believing they had shrunk the output. */
+    if (args.quality && args.format == SHEET_FMT_PNG) {
+        fprintf(stderr, "error: --quality applies to jpg and jpeg; png is lossless\n");
+        fprintf(stderr, "  add --format jpg to make it take effect\n");
         goto done;
     }
 

@@ -2,8 +2,8 @@
 
 [Frame 23a](https://pro.magnumphotos.com/Asset/-2K7O3RWSH81.html)
 
-`frame23a` generates PNG contact sheets from videos and image folders — or
-animated GIF ones, where every tile is a short clip — and strips identifying
+`frame23a` generates contact sheets from videos and image folders — PNG or JPEG,
+or animated GIF ones where every tile is a short clip — and strips identifying
 metadata from media files.
 
 ## Dependencies
@@ -81,8 +81,8 @@ genuinely what you want.
 
 With no `-o`, output goes to `contact_sheets/` **inside the input's own
 directory** — the folder you pointed at, not the one above it — split by media
-type. Sheets are named after the source with the extension replaced by `.png`
-(or `.gif` under `--gif`).
+type. Sheets are named after the source with the extension replaced by `.png` —
+or `.jpg`/`.jpeg` under `--format`, or `.gif` under `--gif`.
 
 ```
 /photos/
@@ -122,6 +122,34 @@ Images ffmpeg cannot decode (HEIC without libheif support, for instance) are
 counted and named in a warning, and the sheet header records how many were
 shown versus unreadable, so a sheet never silently claims pictures it does not
 contain.
+
+### File format and size
+
+Sheets are PNG by default, which is lossless and therefore large: PNG stores
+photographic detail and sensor noise faithfully, at close to a byte per pixel and
+sometimes more. A 27-photo sheet at `-w 900` runs to several megabytes, which is a
+lot for something whose job is to be glanced at.
+
+`--format jpg` (or `jpeg` — same encoder, your choice of extension) fixes that:
+
+| | 27 portrait photos, `-c 3 -w 900` |
+|---|---|
+| `png` (default) | 5.0 MB |
+| `--format jpg` | 335 KB |
+
+That is the same sheet, same dimensions, at 7% of the size. `--quality` takes
+1–100 and defaults to 90, which leaves the header and captions clean — text is
+what suffers first in a JPEG, and a caption you cannot read defeats the point of
+printing it. Drop to 80 or 70 if size matters more than the last of the detail.
+
+Two things worth knowing. Chroma is never subsampled (the encoder is given RGB
+and keeps `yuvj444p`), so text stays sharp rather than picking up colour fringes.
+And JPEG is not always smaller: on flat synthetic graphics — screenshots, test
+patterns, line art — PNG wins easily, and jpg can come out several times larger.
+The saving is on photographs, which is what most sheets are made of.
+
+Everything upstream of the final write stays lossless PNG, so tiles are never
+quantised twice.
 
 ### Filenames
 
@@ -204,6 +232,8 @@ producing a neat grid of unrecognisable thumbnails.
 | `-c, --columns N` | derived | Force column count |
 | `-w, --width PX` | 1600 | Target sheet width |
 | `-m, --min-tile PX` | 320 / 260 | Minimum tile size before the sheet grows |
+| `--format FMT` | png | `png`, `jpg` or `jpeg` |
+| `--quality N` | 90 | JPEG quality, 1–100 |
 | `--per-page N` | derived | Images per sheet before paginating |
 | `--gif` | off | Video sheets as looping GIFs, tiles in motion |
 | `--gif-frames N` | 10 | Frames in the loop (max 60) |
@@ -250,7 +280,8 @@ rename.
 ```
 
 Generates its own fixtures with ffmpeg (no binary assets in the repo) and
-covers sheet generation, animated sheets, filename captions, pagination,
+covers sheet generation, output formats, animated sheets, filename captions,
+pagination,
 recursion, layout controls, metadata removal, hostile filenames, corrupt inputs
 and argument validation. CI runs it on Ubuntu and Arch, and again under
 AddressSanitizer and UndefinedBehaviorSanitizer.

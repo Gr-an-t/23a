@@ -245,6 +245,87 @@ done
 [ "$tall" -eq 0 ]
 check $? "captioned pages stay within the height cap ($tall over)"
 
+note "output format"
+codec_of() {
+    ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$1" 2>/dev/null
+}
+
+[ -f "$WORK/out_img/images/photos.png" ] && [ "$(codec_of "$WORK/out_img/images/photos.png")" = png ]
+check $? "png is still the default"
+
+"$BIN" -q --format jpg -o "$WORK/out_jpg" "$WORK/photos" 2>/dev/null
+[ "$(codec_of "$WORK/out_jpg/images/photos.jpg")" = mjpeg ]
+check $? "--format jpg writes a real JPEG named .jpg"
+
+# jpg and jpeg are one encoder; the extension is whichever spelling was asked for.
+"$BIN" -q --format JPEG -o "$WORK/out_jpeg" "$WORK/photos" 2>/dev/null
+[ "$(codec_of "$WORK/out_jpeg/images/photos.jpeg")" = mjpeg ]
+check $? "--format JPEG is case-insensitive and writes .jpeg"
+
+# Full chroma: subsampling would blur the captions and header text.
+pf=$(ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt -of csv=p=0 \
+     "$WORK/out_jpg/images/photos.jpg")
+[ "$pf" = yuvj444p ]
+check $? "JPEG keeps full chroma resolution (got ${pf:-none})"
+
+"$BIN" -q --format jpg -o "$WORK/out_vidjpg" "$WORK/media/short.mp4" 2>/dev/null
+[ "$(codec_of "$WORK/out_vidjpg/videos/short.jpg")" = mjpeg ]
+check $? "video sheets honour the format too"
+
+"$BIN" -q --format jpg --per-page 5 -o "$WORK/out_jpgpage" "$WORK/photos" 2>/dev/null
+pages=$(find "$WORK/out_jpgpage/images" -name 'photos_*.jpg' 2>/dev/null | wc -l)
+[ "$pages" -eq 3 ]
+check $? "paginated names carry the format (got $pages)"
+
+for q in 100 60; do
+    "$BIN" -q --format jpg --quality $q -o "$WORK/out_q$q" "$WORK/photos" 2>/dev/null
+done
+q100=$(stat -c%s "$WORK/out_q100/images/photos.jpg" 2>/dev/null || echo 0)
+q60=$(stat -c%s "$WORK/out_q60/images/photos.jpg" 2>/dev/null || echo 0)
+[ "$q60" -gt 0 ] && [ "$q60" -lt "$q100" ]
+check $? "--quality changes the size in the right direction ($q60 < $q100)"
+
+# The point of the feature. Asserted on noisy photo-like content, because
+# synthetic bar patterns are PNG's best case and JPEG's worst -- on those, jpg
+# comes out *larger*, which would make this test lie either way it was written.
+mkdir -p "$WORK/grainy"
+for i in 1 2 3 4; do
+    ffmpeg -hide_banner -v error -f lavfi -i "mandelbrot=size=1000x750:start_scale=$((i + 3))" \
+        -vf "noise=alls=24:allf=t" -frames:v 1 -y "$WORK/grainy/g_$i.jpg" 2>/dev/null
+done
+"$BIN" -q -o "$WORK/grainy_png" "$WORK/grainy" 2>/dev/null
+"$BIN" -q --format jpg -o "$WORK/grainy_jpg" "$WORK/grainy" 2>/dev/null
+gp=$(stat -c%s "$WORK/grainy_png/images/grainy.png" 2>/dev/null || echo 0)
+gj=$(stat -c%s "$WORK/grainy_jpg/images/grainy.jpg" 2>/dev/null || echo 1)
+[ "$gp" -gt 0 ] && [ "$gj" -lt $((gp / 2)) ]
+check $? "a photographic sheet is far smaller as jpg ($gj vs $gp)"
+
+# Video sheets stay GIF under --gif while image sheets follow --format, so the
+# PNG steps on the way to a GIF must not be handed a JPEG quality setting.
+mkdir -p "$WORK/mixfmt"
+cp "$WORK/media/short.mp4" "$WORK/photos/p_01.jpg" "$WORK/photos/p_02.jpg" "$WORK/mixfmt/"
+"$BIN" -q --gif --format jpg -o "$WORK/out_mixfmt" "$WORK/mixfmt" 2>/dev/null
+n=$(gif_frames "$WORK/out_mixfmt/videos/short.gif")
+[ "${n:-0}" -eq 10 ] && [ "$(codec_of "$WORK/out_mixfmt/images/mixfmt.jpg")" = mjpeg ]
+check $? "--gif and --format jpg coexist (gif ${n:-none} frames, images jpg)"
+
+note "format argument validation"
+"$BIN" --format bmp "$WORK/photos" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "unknown --format rejected"
+
+"$BIN" --quality 80 "$WORK/photos" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "--quality on lossless png is refused rather than ignored"
+
+"$BIN" --format jpg --quality 101 "$WORK/photos" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "--quality above 100 rejected"
+
+"$BIN" --format jpg remove-metadata "$WORK/photos" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "--format on remove-metadata is refused"
+
 note "single image file"
 "$BIN" -q -o "$WORK/out_solo" "$WORK/photos/p_01.jpg" 2>/dev/null
 assert_png "$WORK/out_solo/images/p_01.png" 200 "solo image sheet rendered"
