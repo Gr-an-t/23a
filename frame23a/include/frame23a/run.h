@@ -8,8 +8,10 @@ int run_sheet(const cli_args_t *args, const tools_t *tools);
 int run_remove_metadata(const cli_args_t *args, const tools_t *tools);
 int run_check_deps(void);
 
-/* Resolves the default destination: contact_sheets/ one level above the
- * input's own directory. Caller frees. */
-char *run_default_output(const char *input, const char *leaf);
+/*
+ * Resolves the default destination: `leaf` inside the input's own directory,
+ * or one level above it when `up` is set. Caller frees.
+ */
+char *run_default_output(const char *input, const char *leaf, int up);
 
 #endif

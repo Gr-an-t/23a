@@ -79,19 +79,35 @@ genuinely what you want.
 
 ### Output layout
 
-With no `-o`, output goes to `contact_sheets/` **one level up from the input's
-own directory**, split by media type. Sheets are named after the source with
-the extension replaced by `.png` (or `.gif` under `--gif`).
+With no `-o`, output goes to `contact_sheets/` **inside the input's own
+directory** — the folder you pointed at, not the one above it — split by media
+type. Sheets are named after the source with the extension replaced by `.png`
+(or `.gif` under `--gif`).
 
 ```
 /photos/
-├── trip/
-│   ├── clip.mp4          ← input:  frame23a /photos/trip
-│   └── beach.jpg
-└── contact_sheets/       ← created automatically
-    ├── videos/clip.png
-    └── images/trip.png
+└── trip/                     ← input:  frame23a /photos/trip
+    ├── clip.mp4
+    ├── beach.jpg
+    └── contact_sheets/       ← created automatically
+        ├── videos/clip.png
+        └── images/trip.png
 ```
+
+`--up` puts `contact_sheets/` one level above instead, which is useful when the
+media folder has to stay exactly as it is:
+
+```sh
+frame23a --up /photos/trip           # sheets land in /photos/contact_sheets/
+```
+
+Since sheets now live inside the tree, each destination frame23a creates gets a
+hidden `.frame23a-output` stamp, and stamped folders are never read back in.
+Running the same command twice is therefore idempotent rather than producing a
+sheet of the last run's sheets, and a run over a parent skips whatever an earlier
+run left in a child — even if you have since renamed the folder. Destinations you
+name yourself with `-o` are never stamped, since a folder you chose may be one
+you keep media in.
 
 Each video gets its own sheet. Each *folder* of images gets one sheet, named
 after the folder, paginated as `trip_01.png`, `trip_02.png`… when there are
@@ -183,6 +199,7 @@ producing a neat grid of unrecognisable thumbnails.
 | Flag | Default | Meaning |
 |---|---|---|
 | `-o, --output DIR` | see above | Destination root |
+| `--up` | off | Put the output folder one level above the input, not inside it |
 | `-n, --count N` | from duration | Frames per video sheet |
 | `-c, --columns N` | derived | Force column count |
 | `-w, --width PX` | 1600 | Target sheet width |
@@ -210,9 +227,11 @@ frame23a remove-metadata ~/Pictures              # clean copies, originals kept
 frame23a remove-metadata --in-place ~/Pictures   # overwrite, after verifying
 ```
 
-Clean copies are written to `cleaned/` by default; `--in-place` overwrites the
-original only after the scrubbed file is confirmed to still decode, then
-replaces it with an atomic rename.
+Clean copies are written to `cleaned/` inside the input folder, `--up` puts it one
+level above, and it is stamped like sheet output so a second run does not scrub
+its own copies again. `--in-place` overwrites the original only after the
+scrubbed file is confirmed to still decode, then replaces it with an atomic
+rename.
 
 - **Video** — remuxed with `-c copy`, so it is lossless. Drops creation time,
   GPS, title, comments, chapters and the encoder fingerprint.

@@ -17,6 +17,7 @@ enum {
     OPT_IN_PLACE,
     OPT_DRY_RUN,
     OPT_FLAT,
+    OPT_UP,
     OPT_GIF,
     OPT_GIF_FRAMES,
     OPT_GIF_FPS,
@@ -36,8 +37,8 @@ void print_usage(const char *prog) {
         "With no path given, works on the current directory.\n"
         "\n"
         "Sheet options:\n"
-        "  -o, --output DIR    Destination root (default: contact_sheets/ one\n"
-        "                      level up from the input's own directory)\n"
+        "  -o, --output DIR    Destination root (default: contact_sheets/ inside\n"
+        "                      the input's own directory)\n"
         "  -n, --count N       Frames per video sheet (default: from duration)\n"
         "  -c, --columns N     Force column count (default: from tile aspect)\n"
         "  -w, --width PX      Target sheet width (default: %d)\n"
@@ -61,6 +62,8 @@ void print_usage(const char *prog) {
         "                      file still decodes\n"
         "\n"
         "Common options:\n"
+        "      --up            Put the output folder one level above the input\n"
+        "                      instead of inside it\n"
         "      --flat          Only the named folder; do not descend into\n"
         "                      subfolders (default is to include them)\n"
         "  -R, --recursive     Descend into subfolders (now the default; kept\n"
@@ -202,6 +205,7 @@ cli_args_t parse_args(int argc, char *argv[]) {
         {"file",          required_argument, NULL, 'f'},
         {"recursive",     no_argument,       NULL, 'R'},
         {"flat",          no_argument,       NULL, OPT_FLAT},
+        {"up",            no_argument,       NULL, OPT_UP},
         {"verbose",       no_argument,       NULL, 'v'},
         {"quiet",         no_argument,       NULL, 'q'},
         {"help",          no_argument,       NULL, 'h'},
@@ -228,6 +232,7 @@ cli_args_t parse_args(int argc, char *argv[]) {
             case 'f': args.paths[args.path_count++] = optarg; break;
             case 'R': args.recursive = 1; break;
             case OPT_FLAT: args.recursive = 0; break;
+            case OPT_UP: args.up = 1; break;
             case 'v': args.verbose = 1; break;
             case 'q': args.quiet = 1; break;
             case OPT_NO_TIMESTAMPS: args.no_timestamps = 1; break;
@@ -285,6 +290,19 @@ cli_args_t parse_args(int argc, char *argv[]) {
 
     if (args.in_place && args.cmd != CMD_REMOVE_METADATA) {
         fprintf(stderr, "error: --in-place only applies to remove-metadata\n");
+        goto done;
+    }
+
+    /* Both would leave --up doing nothing, and "nothing" is not what someone
+     * who spelled out where the output goes is asking to be told. */
+    if (args.up && args.output) {
+        fprintf(stderr, "error: --up has no meaning with -o; the destination is already exact\n");
+        goto done;
+    }
+
+    if (args.up && args.in_place) {
+        fprintf(stderr, "error: --up has no meaning with --in-place; nothing is written to an "
+                        "output folder\n");
         goto done;
     }
 

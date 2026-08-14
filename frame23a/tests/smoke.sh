@@ -68,9 +68,50 @@ check $? "sheet run exits 0"
 assert_png "$WORK/out/videos/clip.png" 800 "clip.png rendered"
 assert_png "$WORK/out/videos/short.png" 800 "short.png rendered"
 
-note "default output location (one level up from the input's directory)"
+note "default output location (inside the input's own directory)"
 "$BIN" -q "$WORK/media/short.mp4" >/dev/null 2>&1
-assert_png "$WORK/contact_sheets/videos/short.png" 800 "auto-created contact_sheets/"
+assert_png "$WORK/media/contact_sheets/videos/short.png" 800 "auto-created contact_sheets/"
+
+[ ! -d "$WORK/contact_sheets" ]
+check $? "nothing written to the parent the user never named"
+
+# --up is the old behaviour, kept for anyone who wants sheets out of the tree.
+"$BIN" -q --up "$WORK/media/short.mp4" >/dev/null 2>&1
+assert_png "$WORK/contact_sheets/videos/short.png" 800 "--up writes one level above"
+
+# The destination now lives inside the folder being read, so a second run must
+# not find the first run's sheets and make sheets of those.
+before=$(find "$WORK/media/contact_sheets" -name '*.png' | wc -l)
+"$BIN" -q "$WORK/media" >/dev/null 2>&1
+"$BIN" -q "$WORK/media" >/dev/null 2>&1
+after=$(find "$WORK/media/contact_sheets" -name '*.png' | wc -l)
+[ "$after" -ge "$before" ] && [ ! -f "$WORK/media/contact_sheets/images/contact_sheets.png" ] \
+    && [ ! -f "$WORK/media/contact_sheets/images/videos.png" ]
+check $? "repeat runs converge instead of making sheets of sheets ($before then $after)"
+
+# A run over a parent must skip what an earlier run wrote into a child, which
+# name matching would miss after a rename -- hence the stamp file.
+mkdir -p "$WORK/nest/shoot"
+cp "$WORK/photos/p_01.jpg" "$WORK/photos/p_02.jpg" "$WORK/nest/shoot/"
+"$BIN" -q "$WORK/nest/shoot" >/dev/null 2>&1
+mv "$WORK/nest/shoot/contact_sheets" "$WORK/nest/shoot/renamed_sheets"
+"$BIN" -q "$WORK/nest" >/dev/null 2>&1
+[ ! -f "$WORK/nest/contact_sheets/images/renamed_sheets.png" ]
+check $? "a child's output folder is skipped even after being renamed"
+
+# The stamp goes only in folders frame23a chose. Stamping a folder the user
+# named would quietly make it invisible to every later run.
+"$BIN" -q -o "$WORK/out_stamp" "$WORK/photos" 2>/dev/null
+[ ! -f "$WORK/out_stamp/.frame23a-output" ]
+check $? "an explicit -o destination is left unstamped"
+
+"$BIN" --up -o "$WORK/out_stamp" "$WORK/photos" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "--up with -o is refused rather than silently ignored"
+
+"$BIN" --up remove-metadata --in-place "$WORK/media/short.mp4" >/dev/null 2>&1
+[ $? -eq 2 ]
+check $? "--up with --in-place is refused"
 
 note "animated video sheets"
 "$BIN" -q --gif -o "$WORK/out_gif" "$WORK/media" 2>/dev/null
@@ -368,6 +409,24 @@ png_res=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height
 [ "$png_res" = "320,240" ]
 check $? "PNG resolution preserved ($png_res)"
 
+note "remove-metadata: default output location"
+mkdir -p "$WORK/rmdefault"
+cp "$WORK/media/tagged.mp4" "$WORK/rmdefault/"
+"$BIN" -q remove-metadata "$WORK/rmdefault" 2>/dev/null
+[ -f "$WORK/rmdefault/cleaned/tagged.mp4" ]
+check $? "cleaned/ lands inside the input folder"
+
+# Without the stamp a second run would read cleaned/ back in and scrub the
+# copies on top of themselves.
+"$BIN" -q remove-metadata "$WORK/rmdefault" 2>/dev/null
+n=$(find "$WORK/rmdefault/cleaned" -name '*.mp4' | wc -l)
+[ "$n" -eq 1 ]
+check $? "a second run does not re-clean its own output (got $n)"
+
+"$BIN" -q remove-metadata --up "$WORK/rmdefault" 2>/dev/null
+[ -f "$WORK/cleaned/tagged.mp4" ]
+check $? "--up applies to remove-metadata too"
+
 note "remove-metadata: --in-place keeps the file usable"
 cp "$WORK/media/tagged.mp4" "$WORK/inplace.mp4"
 "$BIN" -q remove-metadata --in-place "$WORK/inplace.mp4" 2>/dev/null
@@ -382,14 +441,21 @@ note "bare invocation defaults to the current directory"
 mkdir -p "$WORK/cwd/shoot"
 cp "$WORK/media/short.mp4" "$WORK/photos/p_01.jpg" "$WORK/photos/p_02.jpg" "$WORK/cwd/shoot/"
 (cd "$WORK/cwd/shoot" && "$BIN" -q >/dev/null 2>&1)
-assert_png "$WORK/cwd/contact_sheets/videos/short.png" 800 "bare run processes cwd"
+assert_png "$WORK/cwd/shoot/contact_sheets/videos/short.png" 800 "bare run processes cwd"
 
 # basename(".") would name this "..png"; the folder's real name is required.
-assert_png "$WORK/cwd/contact_sheets/images/shoot.png" 200 "folder sheet named after the real folder"
+assert_png "$WORK/cwd/shoot/contact_sheets/images/shoot.png" 200 \
+    "folder sheet named after the real folder"
 
-rm -rf "$WORK/cwd/contact_sheets"
+rm -rf "$WORK/cwd/shoot/contact_sheets"
 (cd "$WORK/cwd/shoot" && "$BIN" -q ./ >/dev/null 2>&1)
-assert_png "$WORK/cwd/contact_sheets/images/shoot.png" 200 "trailing slash resolves the same"
+assert_png "$WORK/cwd/shoot/contact_sheets/images/shoot.png" 200 \
+    "trailing slash resolves the same"
+
+# The bare form is the one people type most, so --up has to work from it too.
+rm -rf "$WORK/cwd/shoot/contact_sheets"
+(cd "$WORK/cwd/shoot" && "$BIN" -q --up >/dev/null 2>&1)
+assert_png "$WORK/cwd/contact_sheets/images/shoot.png" 200 "bare --up writes to the parent"
 
 # An in-place scrub of everything around you is irreversible, so it must not
 # be reachable by typing nothing.

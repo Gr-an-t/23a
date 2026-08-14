@@ -32,6 +32,7 @@ typedef struct {
     int gif_fps;    /* 0 = default */
 
     int recursive;
+    int up; /* default output one level above the input, not inside it */
     int no_timestamps;
     int no_names;
     int in_place;

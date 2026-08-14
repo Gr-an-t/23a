@@ -40,9 +40,9 @@ static char *make_tmpdir(void) {
     return g_tmpdir;
 }
 
-char *run_default_output(const char *input, const char *leaf) {
-    /* realpath first: "one level up" from a bare relative name like clip.mp4
-     * is meaningless until the path is absolute. */
+char *run_default_output(const char *input, const char *leaf, int up) {
+    /* realpath first: the folder holding a bare relative name like clip.mp4 is
+     * not knowable until the path is absolute, and neither is its parent. */
     char *abs = realpath(input, NULL);
     if (!abs) {
         fprintf(stderr, "error: cannot resolve path: %s\n", input);
@@ -53,12 +53,15 @@ char *run_default_output(const char *input, const char *leaf) {
     free(abs);
     if (!base) return NULL;
 
-    char *parent = fs_dirname_dup(base);
-    free(base);
-    if (!parent) return NULL;
+    if (up) {
+        char *parent = fs_dirname_dup(base);
+        free(base);
+        if (!parent) return NULL;
+        base = parent;
+    }
 
-    char *out = fs_path_join(parent, leaf);
-    free(parent);
+    char *out = fs_path_join(base, leaf);
+    free(base);
     return out;
 }
 
@@ -86,6 +89,27 @@ static char *claim_stem(pathlist_t *used, const char *stem) {
 
     pathlist_push(used, candidate);
     return fs_strdup(candidate);
+}
+
+/*
+ * Only ever called for a destination frame23a chose for itself. A folder the
+ * user named with -o may be one they keep media in, and stamping that would
+ * quietly make it invisible to every later run.
+ */
+static void mark_output(const char *root, int dry_run) {
+    if (!root || dry_run) return;
+
+    char *marker = fs_path_join(root, SCAN_OUTPUT_MARKER);
+    if (!marker) return;
+
+    if (!fs_is_file(marker) && fs_mkdir_p(root)) {
+        static const char note[] = "frame23a output.\n"
+                                   "This file keeps later runs from reading these sheets back in "
+                                   "as input.\n";
+        fs_write_file(marker, note, sizeof(note) - 1);
+    }
+
+    free(marker);
 }
 
 static int ensure_dir(const char *path, int dry_run) {
@@ -128,19 +152,23 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
         const char *input = args->paths[p];
 
         char *out_root = args->output ? fs_strdup(args->output)
-                                      : run_default_output(input, "contact_sheets");
+                                      : run_default_output(input, "contact_sheets", args->up);
         if (!out_root) {
             failed++;
             continue;
         }
 
+        /* NULL until the destination exists, which is exactly right: a folder
+         * that is not there yet holds nothing to exclude. */
+        char *skip = realpath(out_root, NULL);
+
         worklist_t w;
         worklist_init(&w);
-        scan_collect(&w, input, args->recursive);
+        scan_collect(&w, input, args->recursive, skip);
 
         /* Say so rather than quietly leaving subfolder media out of the run. */
         if (!args->recursive && !args->quiet && fs_is_dir(input)) {
-            int nested = scan_count_nested(input);
+            int nested = scan_count_nested(input, skip);
             if (nested > 0) {
                 fprintf(stderr, "note: %d media file%s in subfolders of %s %s not included; "
                                 "pass -R to include %s\n",
@@ -153,10 +181,14 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
             fprintf(stderr, "warning: no media found in %s\n", input);
             worklist_free(&w);
             free(out_root);
+            free(skip);
             continue;
         }
 
         pathlist_sort(&w.videos);
+
+        /* After the scan, so a run that finds nothing leaves no folder behind. */
+        if (!args->output) mark_output(out_root, args->dry_run);
 
         char *video_dir = fs_path_join(out_root, "videos");
         char *image_dir = fs_path_join(out_root, "images");
@@ -209,6 +241,7 @@ int run_sheet(const cli_args_t *args, const tools_t *tools) {
         free(image_dir);
         worklist_free(&w);
         free(out_root);
+        free(skip);
     }
 
     if (!args->quiet) {
@@ -243,7 +276,7 @@ int run_remove_metadata(const cli_args_t *args, const tools_t *tools) {
         char *out_root = NULL;
         if (!args->in_place) {
             out_root = args->output ? fs_strdup(args->output)
-                                    : run_default_output(input, "cleaned");
+                                    : run_default_output(input, "cleaned", args->up);
             if (!out_root) {
                 failed++;
                 continue;
@@ -253,11 +286,16 @@ int run_remove_metadata(const cli_args_t *args, const tools_t *tools) {
                 failed++;
                 continue;
             }
+            if (!args->output) mark_output(out_root, args->dry_run);
         }
+
+        /* Keeps a second run from reading back the copies the first one wrote
+         * and scrubbing them into themselves. */
+        char *skip = out_root ? realpath(out_root, NULL) : NULL;
 
         worklist_t w;
         worklist_init(&w);
-        scan_collect(&w, input, args->recursive);
+        scan_collect(&w, input, args->recursive, skip);
         pathlist_sort(&w.videos);
 
         for (int i = 0; i < w.videos.count; i++) {
@@ -281,6 +319,7 @@ int run_remove_metadata(const cli_args_t *args, const tools_t *tools) {
 
         worklist_free(&w);
         free(out_root);
+        free(skip);
     }
 
     if (!args->quiet) {
