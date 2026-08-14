@@ -30,6 +30,21 @@ typedef enum {
  * not just looked at. */
 #define SHEET_JPEG_QUALITY 90
 
+/*
+ * Frames the thumbnail filter weighs before choosing one, and the single
+ * biggest cost in building a video sheet: every one of them is a full-size
+ * decode plus a histogram. Measured on a 1080p source, per tile:
+ *
+ *   thumbnail=30   0.488 core-seconds
+ *   thumbnail=12   0.254
+ *   no thumbnail   0.121
+ *
+ * 30 frames was a second of video at 30fps and four times the cost of simply
+ * taking the frame. Twelve still gives the filter a spread to reject a fade or
+ * a blank from, for half the work.
+ */
+#define SHEET_THUMBNAIL_FRAMES 12
+
 typedef struct {
     const tools_t *tools;
     const char *tmpdir;

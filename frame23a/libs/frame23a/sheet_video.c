@@ -91,7 +91,7 @@ static pid_t spawn_sample(const sheet_ctx_t *ctx, const char *src, const grid_t 
     } else if (len >= 0.2) {
         /* Too narrow a window leaves the thumbnail filter nothing to choose
          * from. */
-        strbuf_printf(&filter, "thumbnail=30,");
+        strbuf_printf(&filter, "thumbnail=%d,", SHEET_THUMBNAIL_FRAMES);
     }
 
     /* Uniform format for the same reason as image tiles: a mid-sequence
